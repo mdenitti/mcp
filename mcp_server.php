@@ -1,16 +1,32 @@
 #!/usr/bin/env php
 <?php
 
-$products = [
-    ['id' => 1, 'name' => 'Espresso Blend', 'price' => 14.99, 'stock' => 42],
-    ['id' => 2, 'name' => 'Cold Brew Concentrate', 'price' => 9.99, 'stock' => 5],
-    ['id' => 3, 'name' => 'Single Origin Kenya', 'price' => 22.50, 'stock' => 0],
-    ['id' => 4, 'name' => 'Decaf Colombia', 'price' => 16.00, 'stock' => 18],
-];
+function get_products_from_db($in_stock_only): array
+{
+    $conn = new mysqli('localhost', 'root', '', 'mcpdb', 3306);
+    if ($conn->connect_error) {
+        die("Connection failed: " . $conn->connect_error);
+    }
+
+    $sql = "SELECT id, name, price, stock FROM products";
+    if ($in_stock_only) {
+        $sql .= " WHERE stock > 0";
+    }
+    $result = $conn->query($sql);
+
+    $products = [];
+    if ($result->num_rows > 0) {
+        while ($row = $result->fetch_assoc()) {
+            $products[] = $row;
+        }
+    }
+    $conn->close();
+    return $products;
+}
 
 $tools = [
     [
-        'name' => 'get_products',
+        'name' => 'get_products_from_db',
         'description' => 'Returns the product catalog. Can filter by availability.',
         'inputSchema' => [
             'type' => 'object',
@@ -26,7 +42,7 @@ $tools = [
 
 function handle_tool(string $name, array $args, array $products): array
 {
-    if ($name === 'get_products') {
+    if ($name === 'get_products_from_db') {
         $list = $products;
         if (!empty($args['in_stock_only'])) {
             $list = array_filter($list, fn($p) => $p['stock'] > 0);
@@ -78,6 +94,8 @@ while (($line = fgets(STDIN)) !== false) {
         case 'tools/call':
             $name = $msg['params']['name'] ?? '';
             $args = $msg['params']['arguments'] ?? [];
+            $in_stock_only = !empty($args['in_stock_only']);
+            $products = get_products_from_db($in_stock_only);
             $result = handle_tool($name, $args, $products);
             respond($id, ['content' => $result]);
             break;
