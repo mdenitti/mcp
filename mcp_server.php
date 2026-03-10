@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 
-function get_products_from_db($in_stock_only): array
+function get_products_from_db(bool $in_stock_only): array
 {
     $conn = new mysqli('localhost', 'root', '', 'mcpdb', 3306);
     if ($conn->connect_error) {
@@ -24,6 +24,23 @@ function get_products_from_db($in_stock_only): array
     return $products;
 }
 
+function update_products_from_db(int $id, float $price, int $stock): bool
+{
+    $conn = new mysqli('localhost', 'root', '', 'mcpdb', 3306);
+    if ($conn->connect_error) {
+        die("Connection failed: " . $conn->connect_error);
+    }
+
+    $sql = "UPDATE products SET price = ?, stock = ? WHERE id = ?";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param('dii', $price, $stock, $id);
+    $stmt->execute();
+    $affected = $stmt->affected_rows > 0;
+    $stmt->close();
+    $conn->close();
+    return $affected;
+}
+
 $tools = [
     [
         'name' => 'get_products_from_db',
@@ -36,6 +53,19 @@ $tools = [
                     'description' => 'If true, only return products with stock > 0',
                 ],
             ],
+        ],
+    ],
+    [
+        'name' => 'update_products_from_db',
+        'description' => 'Updates the product catalog. Can only update the price and stock.',
+        'inputSchema' => [
+            'type' => 'object',
+            'properties' => [
+                'id'    => ['type' => 'integer', 'description' => 'Product ID to update'],
+                'price' => ['type' => 'number',  'description' => 'New price'],
+                'stock' => ['type' => 'integer', 'description' => 'New stock'],
+            ],
+            'required' => ['id'],
         ],
     ],
 ];
@@ -52,7 +82,23 @@ function handle_tool(string $name, array $args, array $products): array
             'type' => 'text',
             'text' => json_encode(array_values($list)),
         ]];
+    } else if ($name === 'update_products_from_db') {
+        $id    = $args['id'] ?? null;
+        $price = $args['price'] ?? null;
+        $stock = $args['stock'] ?? null;
+
+        if ($id === null || $price === null || $stock === null) {
+            return [['type' => 'text', 'text' => 'Missing required arguments: id, price and stock are required']];
+        }
+
+        $updated = update_products_from_db((int)$id, (float)$price, (int)$stock);
+        if ($updated) {
+            return [['type' => 'text', 'text' => 'Product updated']];
+        } else {
+            return [['type' => 'text', 'text' => 'Product not found']];
+        }
     }
+
 
     return [['type' => 'text', 'text' => 'Unknown tool']];
 }
@@ -95,7 +141,7 @@ while (($line = fgets(STDIN)) !== false) {
             $name = $msg['params']['name'] ?? '';
             $args = $msg['params']['arguments'] ?? [];
             $in_stock_only = !empty($args['in_stock_only']);
-            $products = get_products_from_db($in_stock_only);
+            $products = ($name === 'get_products_from_db') ? get_products_from_db($in_stock_only) : [];
             $result = handle_tool($name, $args, $products);
             respond($id, ['content' => $result]);
             break;
